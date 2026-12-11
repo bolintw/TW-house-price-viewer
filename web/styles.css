@@ -1693,5 +1693,9 @@ thead th.col-hover {
   .chart-wrap .svg-chart { min-width: 720px; } /* scroll sideways, keep labels legible */
   #unit-drawer-chart-box, #drawer-history-chart-box { overflow-x: auto; }
   .drawer-body .svg-chart { min-width: 460px; } /* the drawer charts' own width */
+  .control-group { flex-wrap: wrap; }
+  /* At true device width the import dialog is taller than a phone: scroll its body. */
+  .modal-dialog { display: flex; flex-direction: column; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
+  .modal-body { overflow-y: auto; min-height: 0; }
   .calib-pill { margin-left: 0; }
 }
