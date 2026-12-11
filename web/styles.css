@@ -1676,6 +1676,10 @@ thead th.col-hover {
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1080px) {
   .kpi-strip { grid-template-columns: repeat(3, 1fr); }
+  .grid-2, .grid-2-uneven { grid-template-columns: 1fr; }
+}
+/* Below 768px, wide tables and charts must not stretch the stacked column. */
+@media (max-width: 767px) {
   .grid-2, .grid-2-uneven { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
