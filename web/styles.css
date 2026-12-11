@@ -1678,9 +1678,28 @@ thead th.col-hover {
   .kpi-strip { grid-template-columns: repeat(3, 1fr); }
   .grid-2, .grid-2-uneven { grid-template-columns: 1fr; }
 }
+/* Below 768px, wide tables and charts must not stretch the stacked column. */
+@media (max-width: 767px) {
+  .grid-2, .grid-2-uneven { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 720px) {
   .topbar, .control-ribbon, .tab-nav, .main-content { padding-left: 14px; padding-right: 14px; }
   .kpi-strip { grid-template-columns: repeat(2, 1fr); }
-  .project-picker-wrap { padding-left: 0; border-left: none; }
+  .project-picker-wrap { padding-left: 0; border-left: none; flex-wrap: wrap; }
+  .project-select { width: 100%; min-width: 0; }
+  .seg-group { flex-wrap: wrap; gap: 4px; padding: 0; border: none; background: transparent; }
+  .seg-btn { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 8px; }
+  .tab-btn { padding: 8px 11px; flex-shrink: 0; }
+  .card { padding: 14px; }
+  .table-toolbar { max-width: 100%; }
+  .search-input { min-width: 0; }
+  .chart-wrap { width: auto; margin: 0 -14px; padding: 0 14px 6px; overscroll-behavior-x: contain; }
+  .chart-wrap .svg-chart { min-width: 720px; } /* scroll sideways, keep labels legible */
+  #unit-drawer-chart-box, #drawer-history-chart-box { overflow-x: auto; }
+  .drawer-body .svg-chart { min-width: 460px; } /* the drawer charts' own width */
+  .control-group { flex-wrap: wrap; }
+  /* At true device width the import dialog is taller than a phone: scroll its body. */
+  .modal-dialog { display: flex; flex-direction: column; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
+  .modal-body { overflow-y: auto; min-height: 0; }
   .calib-pill { margin-left: 0; }
 }
