@@ -1,0 +1,12 @@
+# Private local-only projects (NEVER committed or published to GitHub Pages)
+private_data/
+
+# Auto-generated build outputs (rebuilt cleanly from data/ in GitHub Actions)
+web/data/
+
+# OS & Python artifacts
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/

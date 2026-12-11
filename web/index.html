@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>實價登錄・戶別與樓層價差分析系統</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230F6B6E'/%3E%3Crect x='6' y='6' width='8' height='8' rx='1.5' fill='white'/%3E%3Crect x='18' y='6' width='8' height='8' rx='1.5' fill='white' opacity='0.55'/%3E%3Crect x='6' y='18' width='8' height='8' rx='1.5' fill='white' opacity='0.72'/%3E%3Crect x='18' y='18' width='8' height='8' rx='1.5' fill='white'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="styles.css?v=15" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HEADER -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <div>
+            <h1 class="brand-title">實價登錄價差分析</h1>
+            <p class="brand-sub">戶別格局折價・特殊樓層走勢・時間漲幅校正</p>
+          </div>
+        </div>
+        <div class="project-picker-wrap">
+          <label for="project-select" class="sr-only">選擇建案</label>
+          <select id="project-select" class="project-select"></select>
+          <span id="project-meta-badge" class="project-meta-badge"></span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-overview" class="btn btn-ghost" title="在地圖與卡片總覽所有建案">🗺 建案地圖總覽</button>
+        <button id="btn-rescan" class="btn btn-ghost" title="重新掃描本機建案資料夾">
+          <span class="btn-ico">↻</span> 重新掃描
+        </button>
+        <button id="btn-import" class="btn btn-primary">
+          <span class="btn-ico">＋</span> <span id="btn-import-label">匯入實價檔案</span>
+        </button>
+        <a href="https://github.com/bolintw/TW-house-price-viewer" target="_blank" rel="noopener" class="btn btn-ghost btn-icon-only" title="GitHub 原始碼・歡迎 PR 貢獻或回報問題" aria-label="GitHub 專案頁面">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+      </div>
+    </header>
+
+    <!-- CLIENT-SIDE TEMPORARY PREVIEW BANNER -->
+    <div id="client-preview-banner" class="preview-banner hidden">
+      <span>🔒 <strong>本機暫時預覽模式</strong>：此建案僅於您的瀏覽器記憶體中解析，檔案完全未上傳、不寫入本站資料庫（重整或關閉分頁即自動清除）。</span>
+      <button id="btn-remove-preview" class="btn btn-ghost btn-xs">移除此預覽</button>
+    </div>
+
+    <!-- GLOBAL CALIBRATION & FILTER BAR -->
+    <section id="control-ribbon" class="control-ribbon">
+      <div class="ribbon-row ribbon-primary">
+        <div class="control-group">
+          <span class="ctrl-label">時間漲幅校正</span>
+          <div class="seg-group" id="calib-mode-group">
+            <button class="seg-btn active" data-mode="smooth" title="聯合迴歸扣除樓層與戶別差異，自動估算平滑時間漲幅曲線">平滑曲線</button>
+            <button class="seg-btn" data-mode="linear" title="聯合迴歸以固定月漲幅斜率校正">線性迴歸</button>
+            <button class="seg-btn" data-mode="manual" title="手動設定年化房價漲幅進行敏感度測試">自訂漲幅</button>
+            <button class="seg-btn" data-mode="none" title="關閉時間校正，檢視原始成交單價">不校正</button>
+          </div>
+          <div id="manual-rate-wrap" class="manual-rate-wrap hidden">
+            <input type="range" id="manual-rate-slider" min="-10" max="25" step="0.5" value="3.0" />
+            <span id="manual-rate-val" class="mono-val">+3.0%/年</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <span class="ctrl-label">校正基準日</span>
+          <select id="ref-date-select" class="ctrl-select">
+            <option value="latest">最新交易日</option>
+            <option value="median">中位數日期</option>
+            <option value="earliest">最早交易日</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <span class="ctrl-label">同層比較基準</span>
+          <select id="baseline-select" class="ctrl-select">
+            <option value="floor_median">同樓層中位數</option>
+            <option value="floor_mean">同樓層平均</option>
+          </select>
+        </div>
+
+        <div class="control-group" id="dataset-mode-group">
+          <span class="ctrl-label">資料視角</span>
+          <div class="seg-group seg-sm" id="dataset-seg">
+            <button class="seg-btn active" data-ds="merged" title="以預售完整資料為主，自動配對交屋門牌與後續轉售，避免重複計算">預售＋交屋合併</button>
+            <button class="seg-btn" data-ds="sales" title="僅使用買賣實登紀錄（交屋後實測權狀面積與單價）">實測買賣紀錄</button>
+          </div>
+        </div>
+
+        <div id="calib-summary-pill" class="calib-pill"></div>
+      </div>
+
+      <div class="ribbon-row ribbon-filters">
+        <div class="filter-units-wrap">
+          <span class="ctrl-label">戶別篩選</span>
+          <div id="unit-chips" class="chip-list"></div>
+          <button id="btn-units-all" class="link-btn">全選</button>
+          <button id="btn-units-uncapped" class="link-btn hidden" title="僅保留未受總價豪宅線封頂的戶別，方便純粹比較同級格局價差">排除封頂戶</button>
+        </div>
+
+        <div class="filter-toggles-wrap">
+          <label class="toggle-chip" title="估算時間漲幅斜率時自動排除撞到豪宅總價封頂的戶別，避免拉低市場真實漲幅">
+            <input type="checkbox" id="chk-exclude-cap-trend" checked />
+            <span>排除封頂戶估漲幅</span>
+          </label>
+          <label class="toggle-chip" title="排除備註為毛胚屋的交易">
+            <input type="checkbox" id="chk-exclude-rough" />
+            <span>排除毛胚</span>
+          </label>
+          <label class="toggle-chip" title="排除已解約案件">
+            <input type="checkbox" id="chk-exclude-cancel" checked />
+            <span>排除解約</span>
+          </label>
+          <label class="toggle-chip hidden" id="wrap-exclude-related" title="排除備註為親友、員工、二親等、共有人等非正常市價之特殊關係交易">
+            <input type="checkbox" id="chk-exclude-related" checked />
+            <span>排除親友交易</span>
+          </label>
+          <label class="toggle-chip hidden" id="wrap-smart-split" title="針對未拆車位價的轉售案件，自動依該戶車位面積與預估車位價還原為純房屋單價，讓預售與轉售口徑一致">
+            <input type="checkbox" id="chk-smart-split" checked />
+            <span>智慧拆車位還原</span>
+          </label>
+          <label class="toggle-chip hidden" id="wrap-exclude-unsplit" title="直接排除含車位但未拆分車位價格之交易">
+            <input type="checkbox" id="chk-exclude-unsplit" />
+            <span>排除未拆車位</span>
+          </label>
+          <div class="floor-range-wrap">
+            <span class="ctrl-label">樓層</span>
+            <input type="number" id="floor-min-input" class="floor-input" placeholder="最低" />
+            <span class="range-dash">~</span>
+            <input type="number" id="floor-max-input" class="floor-input" placeholder="最高" />
+            <button id="btn-floor-reset" class="link-btn">全部</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- NAVIGATION TABS -->
+    <nav id="main-tabs" class="tab-nav" role="tablist">
+      <button class="tab-btn active" data-tab="matrix" role="tab">
+        <span class="tab-title">立面價差矩陣</span>
+        <span class="tab-desc">全棟樓層 × 戶別熱力圖</span>
+      </button>
+      <button class="tab-btn" data-tab="units" role="tab">
+        <span class="tab-title">戶別價差診斷</span>
+        <span class="tab-desc">找出格局偏低／高溢價戶</span>
+      </button>
+      <button class="tab-btn" data-tab="floors" role="tab">
+        <span class="tab-title">樓層走勢與異常</span>
+        <span class="tab-desc">同戶各層走勢・特殊樓層</span>
+      </button>
+      <button class="tab-btn" data-tab="time" role="tab">
+        <span class="tab-title">時間漲幅校正</span>
+        <span class="tab-desc">純時間漲幅模型與驗證</span>
+      </button>
+      <button class="tab-btn" data-tab="table" role="tab">
+        <span class="tab-title">完整交易明細</span>
+        <span class="tab-desc">搜尋排序・匯出 CSV</span>
+      </button>
+    </nav>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="main-content">
+      <!-- ALL PROJECTS OVERVIEW (hidden by default) -->
+      <section id="view-overview" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>所有建案地圖與行情總覽</h2>
+              <p class="card-sub">點擊地圖房價氣泡或下方建案卡片進入深度戶別／樓層價差分析（新建案將自動依門牌定位）</p>
+            </div>
+            <button id="btn-back-project" class="btn btn-ghost">返回目前建案</button>
+          </div>
+          <div id="overview-map-wrap" class="overview-map-wrap"></div>
+          <div id="overview-grid" class="overview-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 1: MATRIX VIEW -->
+      <section id="view-matrix" class="view-section">
+        <div id="kpi-strip" class="kpi-strip"></div>
+        <div id="insights-panel" class="insights-panel"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>全棟立面價格熱力矩陣</h2>
+              <p class="card-sub">上層為高樓層、下層為低樓層；綠色代表低於同層基準（較便宜），橘紅代表高於同層基準（溢價）</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <label class="toggle-chip" title="關閉後滑鼠移過格子不跳出浮動視窗，保持全視野比對">
+                <input type="checkbox" id="chk-matrix-tooltip" checked />
+                <span>懸停提示</span>
+              </label>
+              <div class="seg-group seg-sm" id="matrix-mode-group">
+                <button class="seg-btn active" data-mm="delta">同樓層價差</button>
+                <button class="seg-btn" data-mm="adj">校正單價</button>
+                <button class="seg-btn" data-mm="est_total">預估總價</button>
+                <button class="seg-btn" data-mm="raw">原始單價</button>
+                <button class="seg-btn" data-mm="total">原始總價</button>
+              </div>
+            </div>
+          </div>
+          <div id="elevation-matrix-wrap"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: UNIT DIFFERENTIAL VIEW -->
+      <section id="view-units" class="view-section hidden">
+        <div class="grid-2-uneven">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>各戶別同樓層溢折價對比</h2>
+                <p class="card-sub">比較同樓層不同戶別的單價差，同時拆分低樓層（圓點）與高樓層（菱形），一眼辨別「全棟格局偏低」或「高樓總價封頂」</p>
+              </div>
+            </div>
+            <div id="unit-diff-chart-wrap" class="chart-wrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>戶別價差結構表</h2>
+                <p class="card-sub">依相對基準平均價差由低至高排序</p>
+              </div>
+            </div>
+            <div id="unit-table-wrap" class="table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>逐樓層戶別相對價差走勢（萬/坪）</h2>
+              <p class="card-sub">觀察各戶別在不同樓層相對基準線（0 軸）的穩定度；點擊圖例可單獨聚焦特定戶別</p>
+            </div>
+          </div>
+          <div id="unit-delta-floor-chart-wrap" class="chart-wrap"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: FLOOR TRAJECTORY & ANOMALIES -->
+      <section id="view-floors" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>同戶別不同樓層價格走勢</h2>
+              <p class="card-sub">追蹤每一戶由低樓層至高樓層的價格階梯，自動標記跳漲層、折價低谷與疑似露台戶；點擊圖例聚焦單一戶別</p>
+            </div>
+            <div class="seg-group seg-sm" id="floor-metric-group">
+              <button class="seg-btn active" data-fm="adj">校正後單價</button>
+              <button class="seg-btn" data-fm="raw">原始單價</button>
+              <button class="seg-btn" data-fm="step">逐層漲跌 (Δ)</button>
+            </div>
+          </div>
+          <div id="floor-trajectory-chart-wrap" class="chart-wrap"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>自動偵測・特殊樓層與異常交易</h2>
+                <p class="card-sub">點擊任一異常卡片可跳轉至對應樓層或展開該戶明細</p>
+              </div>
+            </div>
+            <div id="anomalies-list" class="anomalies-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>聯合迴歸・純樓層溢價曲線（相對中位樓層 %）</h2>
+                <p class="card-sub">剔除交易時間與戶別差異後，還原建商在各樓層的純結構定價坡度</p>
+              </div>
+            </div>
+            <div id="hedonic-floor-chart-wrap" class="chart-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: TIME CALIBRATION VIEW -->
+      <section id="view-time" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>房價時間漲幅模型與校正驗證</h2>
+              <p class="card-sub">對比「聯合迴歸純時間漲幅（已控制樓層與戶別）」與「原始成交月均價（易受高樓層晚售拉高）」，確認時間校正是否合理</p>
+            </div>
+          </div>
+          <div id="time-chart-wrap" class="chart-wrap"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>時間校正幅度最大之交易（前 15 筆）</h2>
+                <p class="card-sub">早期購入與基準日價差最大的交易，校正後可與後期同層戶別公平比較</p>
+              </div>
+            </div>
+            <div id="time-shifts-wrap" class="table-wrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>時間校正模型說明與診斷</h2>
+                <p class="card-sub">透明公開計算方式與各期時間指數</p>
+              </div>
+            </div>
+            <div id="time-diagnostics-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: FULL DATA TABLE -->
+      <section id="view-table" class="view-section hidden">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>完整交易明細查詢</h2>
+              <p class="card-sub">支援關鍵字搜尋（戶別、門牌、樓層、日期、備註）、點擊欄位標題排序與匯出校正後 CSV</p>
+            </div>
+            <div class="table-toolbar">
+              <input type="search" id="table-search" class="search-input" placeholder="搜尋戶別、門牌、日期、毛胚..." />
+              <button id="btn-export-csv" class="btn btn-ghost">匯出 CSV</button>
+            </div>
+          </div>
+          <div id="full-table-wrap" class="table-wrap"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <div>
+          <span>資料來源：內政部不動產交易實價查詢服務網</span>
+          <span class="footer-sep">｜</span>
+          <span>本網頁之時間漲幅校正單價、預估總價與異常樓層偵測均為統計模型推估值，僅供研究與行情分析參考，實際成交條件、面積與價格以官方實價登錄及權狀記載為準。</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/bolintw/TW-house-price-viewer" target="_blank" rel="noopener" class="footer-gh-link">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            GitHub 原始碼 / 歡迎 PR 貢獻
+          </a>
+          <span class="footer-sep">·</span>
+          <a href="https://github.com/bolintw/TW-house-price-viewer/issues" target="_blank" rel="noopener" class="footer-gh-link">回報問題或建議</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- DETAIL SIDE DRAWER -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="detail-drawer" class="detail-drawer hidden" aria-label="交易明細抽屜">
+    <div class="drawer-header">
+      <div>
+        <h3 id="drawer-title">戶別明細</h3>
+        <p id="drawer-sub" class="drawer-sub"></p>
+      </div>
+      <button id="drawer-close" class="icon-close" aria-label="關閉">✕</button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <!-- IMPORT / UPLOAD MODAL -->
+  <div id="import-modal" class="modal-backdrop hidden">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="import-modal-title">匯入內政部實價登錄檔案</h3>
+        <button id="import-close" class="icon-close" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="import-client-notice" class="client-privacy-box hidden">
+          <strong>🔒 100% 純瀏覽器本機解析（不上傳伺服器）</strong><br/>
+          您的檔案只在自己的電腦瀏覽器記憶體中分析，絕不寫入本站資料庫、其他人也看不到，重整或關閉分頁即自動清除。
+        </div>
+
+        <p id="import-intro-text" class="modal-intro">
+          可直接拖放從「內政部不動產交易實價查詢服務網」下載的 <code>預售屋.xls</code>、<code>買賣紀錄.xls</code>（亦可同時選兩個檔案，系統會自動配對棟別與門牌並合併去重）。
+        </p>
+
+        <div id="import-moi-steps" class="moi-steps-box hidden">
+          <strong>如何取得內政部實價檔（3 步驟）：</strong>
+          1. 至 <a href="https://lvr.land.moi.gov.tw/" target="_blank" rel="noopener">內政部實價查詢服務網</a> 搜尋目標建案（預售屋／買賣案件）→
+          2. 點擊 <strong>「列印」</strong> 後選擇 <strong>「匯出列表+明細」</strong>（會自動下載 <code>price.xls</code>）→
+          3. 直接將下載的 <code>.xls</code>（可一次拖放預售＋買賣兩個檔案）丟進下方即可！
+        </div>
+
+        <div class="form-field">
+          <label for="import-project-name">建案名稱（留空將自動從檔案內讀取）</label>
+          <input type="text" id="import-project-name" class="text-input" placeholder="可留空自動辨識，或手動輸入如：西華富邦..." />
+        </div>
+
+        <div id="dropzone" class="dropzone">
+          <div class="dropzone-icon">⬆</div>
+          <div class="dropzone-title">拖放內政部實價登錄 .xls 檔案至此，或點擊選擇檔案</div>
+          <div class="dropzone-hint">可同時選取「預售屋.xls」與「買賣紀錄.xls」兩個檔案</div>
+          <input type="file" id="import-file-input" multiple accept=".xls,.xlsx,.csv" class="hidden" />
+        </div>
+        <div id="import-file-list" class="import-file-list"></div>
+
+        <div id="import-server-options">
+          <label class="checkbox-row">
+            <input type="checkbox" id="import-save-disk" checked />
+            <span>同時儲存到本機資料夾（下次開啟自動載入）</span>
+          </label>
+          <label class="checkbox-row" style="margin-top:6px;">
+            <input type="checkbox" id="import-is-private" />
+            <span>存為私人建案（放進 <code>private_data/</code>，不會推上 GitHub）</span>
+          </label>
+        </div>
+
+        <div id="import-status" class="import-status hidden"></div>
+
+        <div id="import-local-tip" class="modal-tip">
+          <strong>另一種新增建案方式：</strong>也可以直接在電腦專案的 <code>data/</code> 資料夾內新增子資料夾（例如 <code>data/新建案名稱/預售屋.xls</code>），再按右上角「重新掃描」即可立即載入！
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="import-cancel" class="btn btn-ghost">取消</button>
+        <button id="import-submit" class="btn btn-primary" disabled>開始解析並匯入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet Map (optional CDN; cards still work offline if unreachable) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <!-- Preloaded static data (used by GitHub Pages static hosting & offline file://) -->
+  <script src="data/projects.js?v=15"></script>
+  <script src="js/moi_client_parser.js?v=15"></script>
+  <script src="js/analytics.js?v=15"></script>
+  <script src="js/charts.js?v=15"></script>
+  <script src="js/map.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
+</body>
+</html>
